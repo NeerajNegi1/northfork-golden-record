@@ -1,0 +1,17 @@
+databases:
+  - name: golden-db
+    plan: free
+    postgresMajorVersion: "16"
+services:
+  - type: web
+    name: northfork-golden-record
+    runtime: docker
+    plan: free
+    healthCheckPath: /readyz
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase: { name: golden-db, property: connectionString }
+      - key: SEED_TENANT
+        value: northfork
+      - key: API_KEYS # tenant:admin|agent:key, comma-separated; set in the dashboard
+        sync: false

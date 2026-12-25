@@ -1,0 +1,33 @@
+# Expects a Secret "golden-record" with DATABASE_URL and API_KEYS.
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: golden-record }
+spec:
+  replicas: 2
+  selector: { matchLabels: { app: golden-record } }
+  template:
+    metadata: { labels: { app: golden-record } }
+    spec:
+      automountServiceAccountToken: false
+      securityContext: { runAsNonRoot: true, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: api
+          image: golden-record:latest # replace with a pinned digest
+          ports: [{ containerPort: 8080 }]
+          envFrom: [{ secretRef: { name: golden-record } }]
+          readinessProbe: { httpGet: { path: /readyz, port: 8080 }, periodSeconds: 5 }
+          livenessProbe: { httpGet: { path: /healthz, port: 8080 }, periodSeconds: 10 }
+          resources:
+            requests: { cpu: 100m, memory: 64Mi }
+            limits: { memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: golden-record }
+spec:
+  selector: { app: golden-record }
+  ports: [{ port: 80, targetPort: 8080 }]
