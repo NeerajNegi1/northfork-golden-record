@@ -13,5 +13,9 @@ services:
         fromDatabase: { name: golden-db, property: connectionString }
       - key: SEED_TENANT
         value: northfork
-      - key: API_KEYS # tenant:admin|agent:key, comma-separated; set in the dashboard
-        sync: false
+      - key: ADMIN_KEY
+        generateValue: true
+      - key: AGENT_KEY
+        generateValue: true
+      - key: OTHER_TENANT_KEY
+        generateValue: true

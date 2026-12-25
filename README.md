@@ -15,12 +15,15 @@ curl -H "$G" localhost:8080/v1/members/search -d '{"care_manager":"Farouk S.","g
 curl -H "$G" localhost:8080/v1/members/lookup -d '{"source_id":"SYN-M-946965"}'
 ```
 
+Deploy: `render.yaml` creates the service, a Postgres database and generated keys on Render.
+
 Tests: `TEST_DATABASE_URL='postgres://app:...@localhost:5432/golden?sslmode=disable' go test -race ./...` Use a non-superuser role; without the variable, database tests are skipped.
 
 | Setting | Meaning |
 |---|---|
 | `DATABASE_URL` | Postgres. The role must not be a superuser, because superusers bypass row-level security. |
 | `API_KEYS` | `tenant:admin\|agent:key`, comma-separated. The key decides the tenant; nothing in a request can. |
+| `ADMIN_KEY`, `AGENT_KEY`, `OTHER_TENANT_KEY` | Used only when `API_KEYS` is unset: keys for tenant `northfork` (admin, agent) and a second tenant, `other-aco`, to check isolation. |
 | `SEED_TENANT` | Optional. Loads `data/` for that tenant at startup. |
 
 ## API
