@@ -19,9 +19,10 @@ import (
 )
 
 const (
-	admin = "test-admin-key-000000000001"
-	agent = "test-agent-key-000000000001"
-	other = "test-other-key-000000000001"
+	admin  = "test-admin-key-000000000001"
+	agent  = "test-agent-key-000000000001"
+	vendor = "test-export-key-00000000001"
+	other  = "test-other-key-000000000001"
 )
 
 type env struct {
@@ -61,7 +62,7 @@ func setup(t *testing.T) *env {
 	if bypass, err := st.BypassesRLS(ctx); err != nil || bypass {
 		t.Fatalf("test role must respect RLS (bypass=%v err=%v)", bypass, err)
 	}
-	keys, err := ParseKeys("northfork:admin:" + admin + ",northfork:agent:" + agent + ",other-aco:admin:" + other)
+	keys, err := ParseKeys("northfork:admin:" + admin + ",northfork:agent:" + agent + ",northfork:export:" + vendor + ",other-aco:admin:" + other)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -321,5 +322,97 @@ func TestPublicStatusShowsCountsOnly(t *testing.T) {
 	e.do("", "POST", "/v1/members/search", "{}", 401)
 	if c := e.do(other, "GET", "/admin/status", "", 200)["counts"].(map[string]any); c["golden_members"] != 0.0 {
 		t.Fatal("a valid key must show its own tenant")
+	}
+}
+
+func (e *env) export(key string, want int) (string, http.Header) {
+	e.t.Helper()
+	req, _ := http.NewRequest("POST", e.url+"/v1/exports/sms", nil)
+	req.Header.Set("Authorization", "Bearer "+key)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	defer res.Body.Close()
+	var b bytes.Buffer
+	_, _ = b.ReadFrom(res.Body)
+	if res.StatusCode != want {
+		e.t.Fatalf("export: got %d want %d: %s", res.StatusCode, want, b.String())
+	}
+	return b.String(), res.Header
+}
+
+func TestSMSExport(t *testing.T) {
+	e := setup(t)
+	e.loadExports(exports...)
+	e.export(vendor, 404) // off unless switched on
+	e.app.EnableSMSExport(true)
+	e.export(agent, 403)
+	e.export("wrong", 401)
+	e.do(vendor, "POST", "/v1/members/search", "{}", 403) // the vendor key opens nothing else
+	e.do(vendor, "GET", "/admin/status", "", 403)
+
+	first, h := e.export(vendor, 200)
+	e.loadExports("members_page_3", "recent_claims", "members_page_1", "members_page_2")
+	if again, _ := e.export(vendor, 200); again != first {
+		t.Fatal("same data gave a different file")
+	}
+
+	// Check the file against the raw exports, independently of the service's own flags.
+	blocked, sent := map[string]bool{}, map[string]bool{}
+	for _, name := range exports[:3] {
+		raw, _ := os.ReadFile("../../data/" + name + ".json")
+		var page struct{ Data []map[string]any }
+		if err := json.Unmarshal(raw, &page); err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range page.Data {
+			switch strings.ToLower(m["outreach_opt_out"].(string)) {
+			case "n", "no", "0", "":
+				if m["enrollment_status"] != "deceased" {
+					continue
+				}
+			}
+			blocked["+1"+strings.NewReplacer("(", "", ")", "", " ", "", "-", "").Replace(m["phone"].(string))] = true
+		}
+	}
+	lines := strings.Split(strings.TrimSpace(first), "\n")
+	if lines[0] != "phone,language" || len(lines) < 20 {
+		t.Fatalf("header %q, %d lines", lines[0], len(lines))
+	}
+	for _, l := range lines[1:] {
+		f := strings.Split(l, ",")
+		if len(f) != 2 || len(f[0]) != 12 || len(f[1]) != 2 {
+			t.Fatal("row holds more than a phone and a language")
+		}
+		if blocked[f[0]] {
+			t.Fatal("file contains a phone belonging to an opted-out or deceased member")
+		}
+		if sent[f[0]] {
+			t.Fatal("phone appears twice")
+		}
+		sent[f[0]] = true
+	}
+
+	// One audit entry per run; every member is accounted for; no phone is recorded.
+	runs := e.do(admin, "GET", "/admin/exports", "", 200)["exports"].([]any)
+	run := runs[0].(map[string]any)
+	total := run["rows"].(float64)
+	for _, n := range run["members_skipped"].(map[string]any) {
+		total += n.(float64)
+	}
+	if len(runs) != 2 || total != 112 || run["file_sha256"] != h.Get("X-Content-SHA256") {
+		t.Fatalf("audit does not reconcile: %v", runs)
+	}
+	if s := fmt.Sprint(runs) + e.logs.String(); strings.Contains(s, "+1816") {
+		t.Fatal("audit or logs contain a phone")
+	}
+	t.Logf("rows=%v skipped=%v", run["rows"], run["members_skipped"])
+
+	// An opt-out that arrives later removes the phone from the next file.
+	phone := strings.Split(lines[1], ",")[0]
+	e.do(admin, "POST", "/v1/ingest/members", fmt.Sprintf(`{"snapshot_date":"2026-12-01","data":[{"mbr_id":"SYN-M-NEW","phone":%q,"outreach_opt_out":"Y"}]}`, phone), 200)
+	if after, _ := e.export(vendor, 200); strings.Contains(after, phone) {
+		t.Fatal("a late opt-out did not suppress the number")
 	}
 }

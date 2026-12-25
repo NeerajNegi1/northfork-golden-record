@@ -38,9 +38,14 @@ CREATE TABLE IF NOT EXISTS audit_events (
   version int NOT NULL, detail jsonb NOT NULL, at timestamptz NOT NULL DEFAULT now());
 CREATE INDEX IF NOT EXISTS audit_latest ON audit_events (tenant_id, id DESC);
 
+CREATE TABLE IF NOT EXISTS export_runs (
+  tenant_id text NOT NULL, id uuid NOT NULL DEFAULT gen_random_uuid(),
+  role text NOT NULL, row_count int NOT NULL, skipped jsonb NOT NULL, file_sha256 text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT clock_timestamp(), PRIMARY KEY (tenant_id, id));
+
 -- Second line of defence: a query that forgets its tenant filter returns nothing.
 DO $$ DECLARE t text; BEGIN
-  FOREACH t IN ARRAY ARRAY['ingest_runs','golden_members','source_records','claims','dead_letters','audit_events'] LOOP
+  FOREACH t IN ARRAY ARRAY['ingest_runs','golden_members','source_records','claims','dead_letters','audit_events','export_runs'] LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
     EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', t);
     IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = current_schema() AND tablename = t AND policyname = 'tenant_only') THEN

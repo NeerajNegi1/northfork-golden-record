@@ -39,8 +39,8 @@ func ParseKeys(s string) (map[[32]byte]Principal, error) {
 	keys := map[[32]byte]Principal{}
 	for i, entry := range strings.Split(s, ",") {
 		p := strings.SplitN(strings.TrimSpace(entry), ":", 3)
-		if len(p) != 3 || !tenantPattern.MatchString(p[0]) || (p[1] != "agent" && p[1] != "admin") || len(p[2]) < 24 {
-			return nil, fmt.Errorf("API_KEYS entry %d must be tenant:agent|admin:key with a key of 24+ characters", i+1)
+		if len(p) != 3 || !tenantPattern.MatchString(p[0]) || (p[1] != "agent" && p[1] != "admin" && p[1] != "export") || len(p[2]) < 24 {
+			return nil, fmt.Errorf("API_KEYS entry %d must be tenant:agent|admin|export:key with a key of 24+ characters", i+1)
 		}
 		h := sha256.Sum256([]byte(p[2]))
 		if _, dup := keys[h]; dup {
@@ -58,6 +58,7 @@ type Server struct {
 	ingests chan struct{}
 	// publicStatus names the one tenant whose counts may be read without a key. Empty means none.
 	publicStatus string
+	smsExport    bool // off by default; turning it off is the rollback
 	metrics      struct{ requests, errors, stored, replayed, dead, rejected atomic.Int64 }
 }
 
@@ -67,6 +68,9 @@ func New(s *store.Store, keys map[[32]byte]Principal, log *slog.Logger) *Server 
 
 // PublishStatus opens GET /admin/status, and nothing else, for one tenant. For synthetic demos.
 func (s *Server) PublishStatus(tenant string) { s.publicStatus = tenant }
+
+// EnableSMSExport opens POST /v1/exports/sms.
+func (s *Server) EnableSMSExport(on bool) { s.smsExport = on }
 
 type ctxKey struct{}
 
@@ -86,6 +90,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/members/search", s.auth("agent", s.search))
 	mux.HandleFunc("POST /v1/members/lookup", s.auth("agent", s.lookup))
 	mux.HandleFunc("GET /admin/status", s.statusRoute())
+	mux.HandleFunc("POST /v1/exports/sms", s.auth("export", s.exportSMS))
+	mux.HandleFunc("GET /admin/exports", s.auth("admin", s.exports))
 	mux.HandleFunc("GET /admin/duplicates", s.auth("admin", s.duplicates))
 	mux.HandleFunc("GET /admin/dead-letters", s.auth("admin", s.deadLetters))
 	mux.HandleFunc("GET /admin/audit", s.auth("admin", s.audit))
@@ -148,7 +154,7 @@ func (s *Server) auth(role string, h handler) http.HandlerFunc {
 			return
 		}
 		r.Context().Value(ctxKey{}).(*scope).who = who
-		if role == "admin" && who.Role != "admin" {
+		if who.Role != role && who.Role != "admin" { // each key opens its own routes; admin opens all
 			fail(w, 403, "forbidden")
 			return
 		}
@@ -163,10 +169,11 @@ func (s *Server) index(w http.ResponseWriter, r *http.Request) {
 	}
 	reply(w, 200, map[string]any{
 		"service": "northfork-golden-record", "data": "synthetic only",
-		"open":  []string{"GET /healthz", "GET /readyz", "GET /metrics"},
-		"agent": []string{"POST /v1/members/search", "POST /v1/members/lookup"},
-		"admin": []string{"POST /v1/ingest/members", "POST /v1/ingest/claims", "GET /admin/status", "GET /admin/duplicates", "GET /admin/dead-letters", "GET /admin/audit"},
-		"auth":  "Authorization: Bearer <key>, or HTTP Basic with the key as the password",
+		"open":   []string{"GET /healthz", "GET /readyz", "GET /metrics"},
+		"agent":  []string{"POST /v1/members/search", "POST /v1/members/lookup"},
+		"export": []string{"POST /v1/exports/sms"},
+		"admin":  []string{"POST /v1/ingest/members", "POST /v1/ingest/claims", "GET /admin/status", "GET /admin/duplicates", "GET /admin/dead-letters", "GET /admin/audit", "GET /admin/exports"},
+		"auth":   "Authorization: Bearer <key>, or HTTP Basic with the key as the password",
 	})
 }
 
@@ -375,6 +382,30 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request, who Principal) {
 		return
 	}
 	s.result(w, r, map[string]any{"tenant": who.Tenant, "counts": st}, err)
+}
+
+// exportSMS returns the vendor file. The body depends only on golden values, so re-runs match byte for byte.
+func (s *Server) exportSMS(w http.ResponseWriter, r *http.Request, who Principal) {
+	if !s.smsExport {
+		fail(w, 404, "sms_export_disabled")
+		return
+	}
+	file, run, err := s.store.ExportSMS(r.Context(), who.Tenant, who.Role)
+	if err != nil {
+		s.internal(w, r, err)
+		return
+	}
+	s.log.Info("sms export", "export_id", run.ID, "tenant", who.Tenant, "rows", run.Rows, "file_sha256", run.SHA256)
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="sms_export.csv"`)
+	w.Header().Set("X-Export-Id", run.ID)
+	w.Header().Set("X-Content-SHA256", run.SHA256)
+	_, _ = w.Write(file)
+}
+
+func (s *Server) exports(w http.ResponseWriter, r *http.Request, who Principal) {
+	out, err := s.store.Exports(r.Context(), who.Tenant)
+	s.result(w, r, map[string]any{"sms_export_enabled": s.smsExport, "exports": out}, err)
 }
 
 func (s *Server) duplicates(w http.ResponseWriter, r *http.Request, who Principal) {

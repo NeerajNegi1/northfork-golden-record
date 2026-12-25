@@ -59,6 +59,7 @@ func run(log *slog.Logger) error {
 	}
 
 	srv := api.New(st, keys, log)
+	srv.EnableSMSExport(os.Getenv("SMS_EXPORT_ENABLED") == "true")
 	srv.PublishStatus(os.Getenv("PUBLIC_STATUS_TENANT"))
 	if tenant := os.Getenv("SEED_TENANT"); tenant != "" {
 		if err := seed(ctx, srv, tenant, os.Getenv("SEED_DIR")); err != nil {
@@ -90,8 +91,12 @@ func keyConfig() string {
 	if v := os.Getenv("API_KEYS"); v != "" {
 		return v
 	}
-	return "northfork:admin:" + os.Getenv("ADMIN_KEY") + ",northfork:agent:" + os.Getenv("AGENT_KEY") +
+	keys := "northfork:admin:" + os.Getenv("ADMIN_KEY") + ",northfork:agent:" + os.Getenv("AGENT_KEY") +
 		",other-aco:admin:" + os.Getenv("OTHER_TENANT_KEY")
+	if k := os.Getenv("EXPORT_KEY"); k != "" {
+		keys += ",northfork:export:" + k
+	}
+	return keys
 }
 
 // seed loads the bundled synthetic exports. Every restart replays them, which is a no-op.
