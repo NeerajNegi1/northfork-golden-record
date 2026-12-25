@@ -24,8 +24,9 @@ Tests: `TEST_DATABASE_URL='postgres://app:...@localhost:5432/golden?sslmode=disa
 | Setting | Meaning |
 |---|---|
 | `DATABASE_URL` | Postgres. The role must not be a superuser, because superusers bypass row-level security. |
-| `API_KEYS` | `tenant:admin\|agent:key`, comma-separated. The key decides the tenant; nothing in a request can. |
+| `API_KEYS` | `tenant:admin\|agent\|export:key`, comma-separated. The key decides the tenant; nothing in a request can. |
 | `ADMIN_KEY`, `AGENT_KEY`, `OTHER_TENANT_KEY` | Used only when `API_KEYS` is unset: keys for tenant `northfork` (admin, agent) and a second tenant, `other-aco`, to check isolation. |
+| `SMS_EXPORT_ENABLED`, `EXPORT_KEY` | Export switch, off by default, and an optional vendor key that opens the export and nothing else. |
 | `PUBLIC_STATUS_TENANT` | Optional, off by default. Opens `/admin/status` (counts only) for one tenant without a key. The synthetic demo sets it; real data should not. |
 | `SEED_TENANT` | Optional. Loads `data/` for that tenant at startup. |
 
@@ -37,6 +38,8 @@ Tests: `TEST_DATABASE_URL='postgres://app:...@localhost:5432/golden?sslmode=disa
 | `POST /v1/ingest/members`, `/v1/ingest/claims` | admin | One export page, exactly as the source returns it. `X-Source` defaults to `veridian` |
 | `POST /v1/members/search` | agent | Queue, filtered by `care_manager`, `gap`, `queue_status` |
 | `POST /v1/members/lookup` | agent | One member, by `id` or `source_id` |
+| `POST /v1/exports/sms` | export | Vendor SMS file (CSV: `phone,language`). Needs `SMS_EXPORT_ENABLED=true` |
+| `GET /admin/exports` | admin | Audit of export runs: counts and file hash, no member data |
 | `GET /admin/status` | admin | Counts and last ingest run, as a page or JSON. Opens in a browser: any username, key as password |
 | `GET /admin/duplicates`, `/dead-letters`, `/audit` | admin | Steward candidates, quarantined records, change history |
 
@@ -49,6 +52,29 @@ Lookups are POST so identifiers stay out of URLs. Logs hold route patterns, coun
 - **Event time:** `updated` for demographics, else the export's snapshot date; `last_contact_at` for contact outcomes.
 - **Safety flags are sticky:** any opt-out or deceased flag, in any version, excludes the member for good.
 - **Queue order:** callable members first; within those, open BCS-E gaps, then risk, then longest since contact.
+
+## SMS export
+
+```sh
+curl -X POST -H 'Authorization: Bearer local-export-key-0123456789' localhost:8080/v1/exports/sms
+```
+
+- **Contents:** phone and language only. Names, IDs and gaps are left out, because a gap reveals health information.
+- **Repeatable:** one row per phone, sorted, with no timestamps. The same data gives the same bytes; `X-Content-SHA256` lets the vendor check.
+- **A text reaches a phone, not a person,** so a number shared with any opted-out or deceased member is suppressed for everyone on it.
+- **Rollback:** set `SMS_EXPORT_ENABLED` to anything but `true`. Other endpoints are unaffected.
+
+With the bundled data, 112 members give 37 rows:
+
+| Left out | Members |
+|---|---|
+| Opted out / deceased | 11 / 3 |
+| Blank opt-out, so consent unknown | 21 |
+| Phone unusable or reported wrong | 19 |
+| Phone shared with an excluded member | 12 |
+| Second member on a phone already listed | 9 |
+
+Each member is counted once, by the first reason that applies. Files already sent cannot be recalled: the vendor needs a fresh file before each send to honour new opt-outs.
 
 ## Data issues found
 

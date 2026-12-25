@@ -11,6 +11,10 @@ services:
         value: northfork
       - key: PUBLIC_STATUS_TENANT # counts only; synthetic data
         value: northfork
+      - key: SMS_EXPORT_ENABLED
+        value: "true"
+      - key: EXPORT_KEY
+        generateValue: true
       - key: ADMIN_KEY
         generateValue: true
       - key: AGENT_KEY
