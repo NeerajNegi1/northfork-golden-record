@@ -1,0 +1,291 @@
+package api
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/jackc/pgx/v5"
+
+	"northfork-golden-record/internal/store"
+)
+
+const (
+	admin = "test-admin-key-000000000001"
+	agent = "test-agent-key-000000000001"
+	other = "test-other-key-000000000001"
+)
+
+type env struct {
+	t    *testing.T
+	url  string
+	logs *bytes.Buffer
+	db   string
+}
+
+// setup gives each test its own schema in TEST_DATABASE_URL. The role must not be
+// a superuser, or the row-level security test would prove nothing.
+func setup(t *testing.T) *env {
+	base := os.Getenv("TEST_DATABASE_URL")
+	if base == "" {
+		t.Skip("TEST_DATABASE_URL not set")
+	}
+	ctx := context.Background()
+	conn, err := pgx.Connect(ctx, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	schema := "t_" + strings.ToLower(t.Name())
+	if _, err := conn.Exec(ctx, "DROP SCHEMA IF EXISTS "+schema+" CASCADE; CREATE SCHEMA "+schema); err != nil {
+		t.Fatal(err)
+	}
+	db := base + "&search_path=" + schema
+	st, err := store.Open(ctx, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 { // migrations must be re-runnable
+		if err := st.Migrate(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if bypass, err := st.BypassesRLS(ctx); err != nil || bypass {
+		t.Fatalf("test role must respect RLS (bypass=%v err=%v)", bypass, err)
+	}
+	keys, err := ParseKeys("northfork:admin:" + admin + ",northfork:agent:" + agent + ",other-aco:admin:" + other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	logs := &bytes.Buffer{}
+	srv := httptest.NewServer(New(st, keys, slog.New(slog.NewJSONHandler(logs, nil))).Handler())
+	t.Cleanup(func() {
+		srv.Close()
+		st.Close()
+		_, _ = conn.Exec(ctx, "DROP SCHEMA "+schema+" CASCADE")
+		conn.Close(ctx)
+	})
+	return &env{t, srv.URL, logs, db}
+}
+
+func (e *env) do(key, method, path, body string, want int) map[string]any {
+	e.t.Helper()
+	req, _ := http.NewRequest(method, e.url+path, strings.NewReader(body))
+	if key != "" {
+		req.Header.Set("Authorization", "Bearer "+key)
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	defer res.Body.Close()
+	var out map[string]any
+	_ = json.NewDecoder(res.Body).Decode(&out)
+	if res.StatusCode != want {
+		e.t.Fatalf("%s %s: got %d want %d: %v", method, path, res.StatusCode, want, out)
+	}
+	return out
+}
+
+func (e *env) loadExports(order ...string) {
+	e.t.Helper()
+	for _, name := range order {
+		body, err := os.ReadFile("../../data/" + name + ".json")
+		if err != nil {
+			e.t.Fatal(err)
+		}
+		kind := "members"
+		if name == "recent_claims" {
+			kind = "claims"
+		}
+		e.do(admin, "POST", "/v1/ingest/"+kind, string(body), 200)
+	}
+}
+
+// snapshot is every golden value and version, keyed by source id.
+func (e *env) snapshot(withVersion bool) map[string]string {
+	e.t.Helper()
+	out := map[string]string{}
+	res := e.do(admin, "POST", "/v1/members/search", `{"include_excluded":true,"limit":200}`, 200)
+	for _, m := range res["members"].([]any) {
+		d := m.(map[string]any)["detail"].(map[string]any)
+		rec, _ := json.Marshal(d["record"])
+		out[d["source_id"].(string)] = string(rec)
+		if withVersion {
+			out[d["source_id"].(string)] += fmt.Sprint(d["version"])
+		}
+	}
+	return out
+}
+
+func same(a, b map[string]string) bool { return fmt.Sprint(a) == fmt.Sprint(b) }
+
+var exports = []string{"members_page_1", "members_page_2", "members_page_3", "recent_claims"}
+
+func TestReplayChangesNothing(t *testing.T) {
+	e := setup(t)
+	e.loadExports(exports...)
+	before := e.snapshot(true)
+	events := len(e.do(admin, "GET", "/admin/audit", "", 200)["events"].([]any))
+	e.loadExports(exports...)
+	e.loadExports("members_page_2")
+	if len(before) != 112 || !same(before, e.snapshot(true)) {
+		t.Fatalf("replay changed values or versions (members=%d)", len(before))
+	}
+	if got := len(e.do(admin, "GET", "/admin/audit", "", 200)["events"].([]any)); got != events {
+		t.Fatal("replay wrote audit events")
+	}
+	c := e.do(admin, "GET", "/admin/status", "", 200)["counts"].(map[string]any)
+	if c["source_records"] != 112.0 || c["claims"] != 4.0 || c["by_queue_status"].(map[string]any)["excluded"] != 14.0 {
+		t.Fatalf("%v", c)
+	}
+}
+
+func TestArrivalOrderDoesNotMatter(t *testing.T) {
+	late := `{"snapshot_date":"2026-12-01","data":[{"mbr_id":"SYN-M-783153","first_name":"Stale","phone":"(816) 555-0999","outreach_opt_out":"no","last_contact_at":"2026-11-01T00:00:00Z","last_contact_outcome":"reached"}]}`
+	e := setup(t)
+	e.loadExports(exports...)
+	e.do(admin, "POST", "/v1/ingest/members", late, 200)
+	want := e.snapshot(false)
+	if strings.Contains(want["SYN-M-783153"], "Stale") || !strings.Contains(want["SYN-M-783153"], "reached") {
+		t.Fatal("late record must not overwrite newer demographics, but its contact outcome is the newest known")
+	}
+	if _, err := pgx.Connect(context.Background(), e.db); err != nil {
+		t.Fatal(err)
+	}
+	conn, _ := pgx.Connect(context.Background(), e.db)
+	defer conn.Close(context.Background())
+	if _, err := conn.Exec(context.Background(), `TRUNCATE golden_members, source_records, claims, audit_events, ingest_runs`); err != nil {
+		t.Fatal(err)
+	}
+	e.do(admin, "POST", "/v1/ingest/members", late, 200)
+	e.loadExports("recent_claims", "members_page_3", "members_page_1", "members_page_2") // claims before members
+	if !same(want, e.snapshot(false)) {
+		t.Fatal("arrival order changed golden values")
+	}
+}
+
+func TestConcurrentReplaysAreSafe(t *testing.T) {
+	e := setup(t)
+	body, _ := os.ReadFile("../../data/members_page_1.json")
+	var wg sync.WaitGroup
+	for range maxIngests {
+		wg.Go(func() {
+			req, _ := http.NewRequest("POST", e.url+"/v1/ingest/members", bytes.NewReader(body))
+			req.Header.Set("Authorization", "Bearer "+admin)
+			if res, err := http.DefaultClient.Do(req); err != nil || res.StatusCode != 200 {
+				t.Errorf("ingest failed: %v", err)
+			}
+		})
+	}
+	wg.Wait()
+	for id, v := range e.snapshot(true) {
+		if !strings.HasSuffix(v, "}1") {
+			t.Fatalf("%s: concurrent replay bumped a version", id)
+		}
+	}
+}
+
+func TestTenantIsolation(t *testing.T) {
+	e := setup(t)
+	e.loadExports("members_page_1")
+	found := e.do(admin, "POST", "/v1/members/lookup", `{"source_id":"SYN-M-783153"}`, 200)
+	e.do(other, "POST", "/v1/members/lookup", `{"source_id":"SYN-M-783153"}`, 404)
+	e.do(other, "POST", "/v1/members/lookup", fmt.Sprintf(`{"id":%q}`, found["id"]), 404)
+	if n := e.do(other, "POST", "/v1/members/search", `{"include_excluded":true}`, 200)["total"]; n != 0.0 {
+		t.Fatalf("other tenant sees %v members", n)
+	}
+	// Even a query with no tenant filter must see nothing outside its own tenant.
+	ctx := context.Background()
+	conn, err := pgx.Connect(ctx, e.db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(ctx)
+	for tenant, want := range map[string]int{"": 0, "other-aco": 0, "northfork": 50} {
+		var n int
+		if _, err := conn.Exec(ctx, `SELECT set_config('app.tenant', $1, false)`, tenant); err != nil {
+			t.Fatal(err)
+		}
+		if err := conn.QueryRow(ctx, `SELECT count(*) FROM golden_members`).Scan(&n); err != nil || n != want {
+			t.Fatalf("tenant %q sees %d rows, want %d (%v)", tenant, n, want, err)
+		}
+	}
+}
+
+func TestExcludedMembersNeverReachAgents(t *testing.T) {
+	e := setup(t)
+	e.loadExports(exports...)
+	res := e.do(agent, "POST", "/v1/members/search", `{"limit":200}`, 200)
+	if res["total"] != 98.0 {
+		t.Fatalf("total %v", res["total"])
+	}
+	last := -1.0
+	for _, m := range res["members"].([]any) {
+		v := m.(map[string]any)
+		if v["queue_status"] == "excluded" || v["detail"] != nil {
+			t.Fatal("agent received an excluded member or admin detail")
+		}
+		if v["priority"].(float64) < last {
+			t.Fatal("queue is not in priority order")
+		}
+		last = v["priority"].(float64)
+	}
+	if n := e.do(agent, "POST", "/v1/members/search", `{"queue_status":"excluded"}`, 200)["total"]; n != 0.0 {
+		t.Fatal("status filter bypassed the exclusion")
+	}
+	e.do(agent, "POST", "/v1/members/search", `{"include_excluded":true}`, 403)
+	if v := e.do(agent, "POST", "/v1/members/lookup", `{"source_id":"SYN-M-785451"}`, 200); v["phone"] != nil || v["queue_status"] != "excluded" {
+		t.Fatalf("opted-out lookup exposed a phone: %v", v)
+	}
+}
+
+func TestAuth(t *testing.T) {
+	e := setup(t)
+	e.do("", "GET", "/admin/status", "", 401)
+	e.do("wrong", "GET", "/admin/status", "", 401)
+	e.do(agent, "GET", "/admin/status", "", 403)
+	e.do(agent, "POST", "/v1/ingest/members", `{"data":[]}`, 403)
+	e.do("", "GET", "/healthz", "", 200)
+	e.do("", "GET", "/readyz", "", 200)
+}
+
+func TestBadRecordsAreQuarantinedNotFatal(t *testing.T) {
+	e := setup(t)
+	page := `{"snapshot_date":"2026-12-16","data":[{"first_name":"NoID"},{"mbr_id":"SYN-M-1","last_contact_at":"soon"},7,
+		{"mbr_id":"SYN-M-2","first_name":"Nul\u0000Byte\ud800","phone":"8165550100"}]}`
+	run := e.do(admin, "POST", "/v1/ingest/members", page, 200)
+	if run["dead_lettered"] != 3.0 || run["stored"] != 1.0 {
+		t.Fatalf("%v", run)
+	}
+	e.do(admin, "POST", "/v1/ingest/members", page, 200)
+	if n := len(e.do(admin, "GET", "/admin/dead-letters", "", 200)["dead_letters"].([]any)); n != 3 {
+		t.Fatalf("replay duplicated dead letters: %d", n)
+	}
+	e.do(admin, "POST", "/v1/ingest/members", `{"snapshot_date":"yesterday","data":[]}`, 400)
+	e.do(admin, "POST", "/v1/ingest/members", `not json`, 400)
+}
+
+func TestLogsHoldNoPHI(t *testing.T) {
+	e := setup(t)
+	e.loadExports(exports...)
+	e.do(agent, "POST", "/v1/members/lookup", `{"source_id":"SYN-M-783153"}`, 200)
+	e.do(agent, "GET", "/v1/members/SYN-M-783153?phone=8165550162", "", 404)
+	e.do(admin, "POST", "/v1/ingest/members", `{"data":[{"mbr_id":"SYN-M-783153","birth_year":"Kowalczyk"}]}`, 200)
+	logs := e.logs.String()
+	for _, phi := range []string{"SYN-M", "Kowalczyk", "Dolores", "555-01", "816555", "Engstr", admin, agent} {
+		if strings.Contains(logs, phi) {
+			t.Errorf("logs contain %q", phi)
+		}
+	}
+	if !strings.Contains(logs, `"route":"POST /v1/members/lookup"`) {
+		t.Error("request log missing")
+	}
+}
