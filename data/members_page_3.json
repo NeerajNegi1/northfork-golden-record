@@ -1,0 +1,227 @@
+{
+  "snapshot_date": "2026-12-16",
+  "page": 3,
+  "page_size": 50,
+  "total_pages": 3,
+  "next_page": null,
+  "data": [
+    {
+      "mbr_id": "SYN-M-793105",
+      "first_name": "Stanley",
+      "last_name": "Nwosu",
+      "sex": "F",
+      "birth_year": 1965,
+      "preferred_language": "en",
+      "phone": "(816) 555-0187",
+      "care_manager": "Brooks T.",
+      "risk_level": "Moderate",
+      "open_gaps": [
+        "GSD",
+        "BCS-E"
+      ],
+      "last_contact_at": "2026-11-02T22:06:00Z",
+      "last_contact_outcome": "no_answer",
+      "outreach_opt_out": "0",
+      "enrollment_status": "active"
+    },
+    {
+      "mbr_id": "SYN-M-515579",
+      "first_name": "Lucia",
+      "last_name": "Oyelaran",
+      "sex": "M",
+      "birth_year": 1953,
+      "preferred_language": "en",
+      "phone": "(816) 555-0162",
+      "care_manager": "Alvarez R.",
+      "risk_level": "Moderate",
+      "open_gaps": [
+        "GSD"
+      ],
+      "last_contact_at": "2026-10-27T13:28:00-06:00",
+      "last_contact_outcome": "voicemail",
+      "outreach_opt_out": "0",
+      "enrollment_status": "active"
+    },
+    {
+      "mbr_id": "SYN-M-287716",
+      "first_name": "Ana",
+      "last_name": "Ashby",
+      "sex": "F",
+      "birth_year": 1979,
+      "preferred_language": "en",
+      "phone": "(816) 555-0171",
+      "care_manager": "Farouk S.",
+      "risk_level": "Low",
+      "open_gaps": [
+        "GSD"
+      ],
+      "last_contact_at": "2026-12-02T19:56:00Z",
+      "last_contact_outcome": "voicemail",
+      "outreach_opt_out": "N",
+      "enrollment_status": "active"
+    },
+    {
+      "mbr_id": "SYN-M-220961",
+      "first_name": "Patricia",
+      "last_name": "Yarbrough",
+      "sex": "M",
+      "birth_year": 1943,
+      "preferred_language": "en",
+      "phone": "(816) 555-0150",
+      "care_manager": "Jackson D.",
+      "risk_level": "Moderate",
+      "open_gaps": [
+        "BCS-E"
+      ],
+      "last_contact_at": "2026-08-26T21:16:00Z",
+      "last_contact_outcome": "wrong_number",
+      "outreach_opt_out": "no",
+      "enrollment_status": "active"
+    },
+    {
+      "mbr_id": "SYN-M-638585",
+      "first_name": "Clifford",
+      "last_name": "Ellsworth",
+      "sex": "F",
+      "birth_year": 1952,
+      "preferred_language": "en",
+      "phone": "(816) 555-0183",
+      "care_manager": "Engström K.",
+      "risk_level": "High",
+      "open_gaps": [
+        "GSD",
+        "BCS-E"
+      ],
+      "last_contact_at": "2026-12-09T18:07:00Z",
+      "last_contact_outcome": "voicemail",
+      "outreach_opt_out": "N",
+      "enrollment_status": "active"
+    },
+    {
+      "mbr_id": "SYN-M-069701",
+      "first_name": "Irene",
+      "last_name": "Quinones",
+      "sex": "F",
+      "birth_year": 1980,
+      "preferred_language": "en",
+      "phone": "(816) 555-0133",
+      "care_manager": "Gomez L.",
+      "risk_level": "High",
+      "open_gaps": [
+        "GSD"
+      ],
+      "last_contact_at": "2026-09-11T15:30:00Z",
+      "last_contact_outcome": "reached",
+      "outreach_opt_out": "N",
+      "enrollment_status": "active"
+    },
+    {
+      "mbr_id": "SYN-M-027677",
+      "first_name": "Patricia",
+      "last_name": "Escobedo",
+      "sex": "F",
+      "birth_year": 1965,
+      "preferred_language": "en",
+      "phone": "(816) 555-0147",
+      "care_manager": "Gomez L.",
+      "risk_level": "Moderate",
+      "open_gaps": [
+        "GSD"
+      ],
+      "last_contact_at": "2026-10-16T14:18:00-06:00",
+      "last_contact_outcome": "reached",
+      "outreach_opt_out": "",
+      "enrollment_status": "active"
+    },
+    {
+      "mbr_id": "SYN-M-889756",
+      "first_name": "Marisol",
+      "last_name": "Zamora",
+      "sex": "M",
+      "birth_year": 1980,
+      "preferred_language": "es",
+      "phone": "(816) 555-0106",
+      "care_manager": "Brooks T.",
+      "risk_level": "Very High",
+      "open_gaps": [
+        "GSD"
+      ],
+      "last_contact_at": null,
+      "last_contact_outcome": null,
+      "outreach_opt_out": "N",
+      "enrollment_status": "active"
+    },
+    {
+      "mbr_id": "SYN-M-471105",
+      "first_name": "Nadine",
+      "last_name": "Whitcomb",
+      "sex": "F",
+      "birth_year": 1953,
+      "preferred_language": "en",
+      "phone": "(816) 555-0197",
+      "care_manager": "Jackson D.",
+      "risk_level": "Low",
+      "open_gaps": [
+        "BCS-E"
+      ],
+      "last_contact_at": "2026-10-29T22:22:00Z",
+      "last_contact_outcome": "voicemail",
+      "outreach_opt_out": "N",
+      "enrollment_status": "pending"
+    },
+    {
+      "mbr_id": "SYN-M-954313",
+      "first_name": "Stanley",
+      "last_name": "Brightman",
+      "sex": "M",
+      "birth_year": 1976,
+      "preferred_language": "en",
+      "phone": "(816) 555-0164",
+      "care_manager": "Gomez L.",
+      "risk_level": "Moderate",
+      "open_gaps": [
+        "GSD"
+      ],
+      "last_contact_at": null,
+      "last_contact_outcome": null,
+      "outreach_opt_out": "no",
+      "enrollment_status": "active"
+    },
+    {
+      "mbr_id": "SYN-M-633028",
+      "first_name": "Ophelia",
+      "last_name": "Cordova",
+      "sex": "F",
+      "birth_year": 1968,
+      "preferred_language": "es",
+      "phone": "5550100",
+      "care_manager": "Alvarez R.",
+      "risk_level": "Very High",
+      "open_gaps": [
+        "GSD"
+      ],
+      "last_contact_at": "2026-10-01T21:15:00Z",
+      "last_contact_outcome": "voicemail",
+      "outreach_opt_out": "no",
+      "enrollment_status": "active"
+    },
+    {
+      "mbr_id": "SYN-M-548824",
+      "first_name": "Leon",
+      "last_name": "Huang",
+      "sex": "F",
+      "birth_year": 1952,
+      "preferred_language": "es",
+      "phone": "(816) 555-0125",
+      "care_manager": "Farouk S.",
+      "risk_level": "Low",
+      "open_gaps": [
+        "GSD"
+      ],
+      "last_contact_at": "2026-10-19T09:46:00-06:00",
+      "last_contact_outcome": "wrong_number",
+      "outreach_opt_out": "no",
+      "enrollment_status": "active"
+    }
+  ]
+}

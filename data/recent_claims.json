@@ -1,0 +1,32 @@
+{
+  "data": [
+    {
+      "mbr_id": "SYN-M-946965",
+      "code": "A1C-LAB",
+      "service_date": "2026-11-21",
+      "received_date": "2026-12-06",
+      "note": "informational"
+    },
+    {
+      "mbr_id": "SYN-M-633028",
+      "code": "AWV",
+      "service_date": "2026-11-16",
+      "received_date": "2026-12-02",
+      "note": "informational"
+    },
+    {
+      "mbr_id": "SYN-M-069701",
+      "code": "FLU",
+      "service_date": "2026-10-17",
+      "received_date": "2026-12-11",
+      "note": "informational"
+    },
+    {
+      "mbr_id": "SYN-M-785451",
+      "code": "FLU",
+      "service_date": "2026-11-18",
+      "received_date": "2026-12-04",
+      "note": "informational"
+    }
+  ]
+}
