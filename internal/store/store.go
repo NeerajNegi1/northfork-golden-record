@@ -106,10 +106,9 @@ func (s *Store) Ingest(ctx context.Context, tenant, source, kind, snapshot strin
 			}
 			if perr != nil {
 				run.DeadLettered++
-				// Stored as text without NULs, so even bytes that jsonb rejects can be kept.
 				if _, err := tx.Exec(ctx, `INSERT INTO dead_letters (tenant_id, source, kind, payload_hash, reason, raw, run_id)
 					VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING`,
-					tenant, source, kind, hash, perr.Error(), string(bytes.ToValidUTF8(raw, nil)), run.ID); err != nil {
+					tenant, source, kind, hash, perr.Error(), text(raw), run.ID); err != nil {
 					return err
 				}
 				continue
@@ -118,10 +117,10 @@ func (s *Store) Ingest(ctx context.Context, tenant, source, kind, snapshot strin
 			var err error
 			if kind == "claims" {
 				n, err = exec(ctx, tx, `INSERT INTO claims (tenant_id, source, source_id, payload_hash, raw, run_id)
-					VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING`, tenant, source, id, hash, raw, run.ID)
+					VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING`, tenant, source, id, hash, text(raw), run.ID)
 			} else {
 				n, err = exec(ctx, tx, `INSERT INTO source_records (tenant_id, source, source_id, payload_hash, snapshot, raw, run_id)
-					VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING`, tenant, source, id, hash, snapshot, raw, run.ID)
+					VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING`, tenant, source, id, hash, snapshot, text(raw), run.ID)
 			}
 			if err != nil {
 				return err
@@ -154,6 +153,8 @@ func (s *Store) Ingest(ctx context.Context, tenant, source, kind, snapshot strin
 	}
 	return run, err
 }
+
+func text(raw json.RawMessage) string { return string(bytes.ToValidUTF8(raw, []byte("\uFFFD"))) }
 
 func exec(ctx context.Context, tx pgx.Tx, sql string, args ...any) (int64, error) {
 	tag, err := tx.Exec(ctx, sql, args...)

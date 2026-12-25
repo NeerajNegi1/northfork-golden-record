@@ -130,7 +130,16 @@ func Parse(raw json.RawMessage, snapshot string) (Observation, error) {
 	return o, nil
 }
 
-func clean(s string) string { return strings.Join(strings.Fields(norm.NFC.String(s)), " ") }
+// clean normalises Unicode and whitespace, and drops control characters such as NUL.
+func clean(s string) string {
+	s = strings.Join(strings.Fields(norm.NFC.String(s)), " ")
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, s)
+}
 
 func parseTime(s string) (time.Time, error) {
 	if s = strings.TrimSpace(s); s == "" {

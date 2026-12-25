@@ -18,14 +18,15 @@ CREATE TABLE IF NOT EXISTS golden_members (
 CREATE INDEX IF NOT EXISTS golden_queue ON golden_members (tenant_id, care_manager, priority, last_contact_at NULLS FIRST, id);
 CREATE INDEX IF NOT EXISTS golden_name ON golden_members (tenant_id, name_key);
 
--- Append-only evidence. The primary key is the idempotency key.
+-- Append-only evidence. The primary key is the idempotency key. raw is text because
+-- jsonb rejects some valid JSON (such as \u0000), and one bad record must not fail a page.
 CREATE TABLE IF NOT EXISTS source_records (
   tenant_id text NOT NULL, source text NOT NULL, source_id text NOT NULL, payload_hash text NOT NULL,
-  snapshot text NOT NULL, raw jsonb NOT NULL, run_id uuid NOT NULL, received_at timestamptz NOT NULL DEFAULT now(),
+  snapshot text NOT NULL, raw text NOT NULL, run_id uuid NOT NULL, received_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (tenant_id, source, source_id, payload_hash));
 CREATE TABLE IF NOT EXISTS claims (
   tenant_id text NOT NULL, source text NOT NULL, source_id text NOT NULL, payload_hash text NOT NULL,
-  raw jsonb NOT NULL, run_id uuid NOT NULL, received_at timestamptz NOT NULL DEFAULT now(),
+  raw text NOT NULL, run_id uuid NOT NULL, received_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (tenant_id, source, source_id, payload_hash));
 CREATE TABLE IF NOT EXISTS dead_letters (
   tenant_id text NOT NULL, source text NOT NULL, kind text NOT NULL, payload_hash text NOT NULL,
