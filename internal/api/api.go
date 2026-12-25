@@ -58,7 +58,7 @@ type Server struct {
 	ingests chan struct{}
 	// publicStatus names the one tenant whose counts may be read without a key. Empty means none.
 	publicStatus string
-	smsExport    bool // off by default; turning it off is the rollback
+	smsSecret    []byte // empty means the SMS export is off; switching it off is the rollback
 	metrics      struct{ requests, errors, stored, replayed, dead, rejected atomic.Int64 }
 }
 
@@ -69,8 +69,8 @@ func New(s *store.Store, keys map[[32]byte]Principal, log *slog.Logger) *Server 
 // PublishStatus opens GET /admin/status, and nothing else, for one tenant. For synthetic demos.
 func (s *Server) PublishStatus(tenant string) { s.publicStatus = tenant }
 
-// EnableSMSExport opens POST /v1/exports/sms.
-func (s *Server) EnableSMSExport(on bool) { s.smsExport = on }
+// EnableSMSExport opens POST /v1/exports/sms. The secret keys the opaque tokens in the file.
+func (s *Server) EnableSMSExport(secret string) { s.smsSecret = []byte(secret) }
 
 type ctxKey struct{}
 
@@ -386,11 +386,11 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request, who Principal) {
 
 // exportSMS returns the vendor file. The body depends only on golden values, so re-runs match byte for byte.
 func (s *Server) exportSMS(w http.ResponseWriter, r *http.Request, who Principal) {
-	if !s.smsExport {
+	if len(s.smsSecret) == 0 {
 		fail(w, 404, "sms_export_disabled")
 		return
 	}
-	file, run, err := s.store.ExportSMS(r.Context(), who.Tenant, who.Role)
+	file, run, err := s.store.ExportSMS(r.Context(), who.Tenant, who.Role, s.smsSecret)
 	if err != nil {
 		s.internal(w, r, err)
 		return
@@ -405,7 +405,7 @@ func (s *Server) exportSMS(w http.ResponseWriter, r *http.Request, who Principal
 
 func (s *Server) exports(w http.ResponseWriter, r *http.Request, who Principal) {
 	out, err := s.store.Exports(r.Context(), who.Tenant)
-	s.result(w, r, map[string]any{"sms_export_enabled": s.smsExport, "exports": out}, err)
+	s.result(w, r, map[string]any{"sms_export_enabled": len(s.smsSecret) > 0, "exports": out}, err)
 }
 
 func (s *Server) duplicates(w http.ResponseWriter, r *http.Request, who Principal) {

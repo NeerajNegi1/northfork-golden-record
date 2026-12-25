@@ -5,8 +5,9 @@ import (
 	"slices"
 )
 
-// SMSRow is everything the vendor receives. No name, ID or gap: a gap reveals health information.
-type SMSRow struct{ Phone, Language string }
+// SMSRow is one text to one phone. FirstName is blank on a shared phone, so a
+// message never tells one member that another is on the list.
+type SMSRow struct{ Phone, Language, FirstName string }
 
 // SMSRows picks who may be texted: one row per phone, sorted, so the same data
 // always gives the same rows. Skipped counts members by the first reason that applied.
@@ -20,7 +21,7 @@ func SMSRows(all []Golden) (rows []SMSRow, skipped map[string]int) {
 		}
 	}
 	skipped = map[string]int{}
-	byPhone := map[string]string{}
+	byPhone := map[string]SMSRow{}
 	for _, g := range all {
 		reason := ""
 		switch {
@@ -42,16 +43,16 @@ func SMSRows(all []Golden) (rows []SMSRow, skipped map[string]int) {
 		lang := cmp.Or(g.Language, "en")
 		if prev, dup := byPhone[g.Phone]; reason == "" && dup {
 			reason = "duplicate_phone"
-			byPhone[g.Phone] = min(prev, lang) // order-independent choice for a shared phone
+			byPhone[g.Phone] = SMSRow{g.Phone, min(prev.Language, lang), ""} // order-independent
 		}
 		if reason != "" {
 			skipped[reason]++
 			continue
 		}
-		byPhone[g.Phone] = lang
+		byPhone[g.Phone] = SMSRow{g.Phone, lang, g.FirstName}
 	}
-	for p, l := range byPhone {
-		rows = append(rows, SMSRow{p, l})
+	for _, r := range byPhone {
+		rows = append(rows, r)
 	}
 	slices.SortFunc(rows, func(a, b SMSRow) int { return cmp.Compare(a.Phone, b.Phone) })
 	return rows, skipped

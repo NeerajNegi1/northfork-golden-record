@@ -13,6 +13,8 @@ services:
         value: northfork
       - key: SMS_EXPORT_ENABLED
         value: "true"
+      - key: EXPORT_TOKEN_SECRET
+        generateValue: true
       - key: EXPORT_KEY
         generateValue: true
       - key: ADMIN_KEY

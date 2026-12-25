@@ -26,7 +26,7 @@ Tests: `TEST_DATABASE_URL='postgres://app:...@localhost:5432/golden?sslmode=disa
 | `DATABASE_URL` | Postgres. The role must not be a superuser, because superusers bypass row-level security. |
 | `API_KEYS` | `tenant:admin\|agent\|export:key`, comma-separated. The key decides the tenant; nothing in a request can. |
 | `ADMIN_KEY`, `AGENT_KEY`, `OTHER_TENANT_KEY` | Used only when `API_KEYS` is unset: keys for tenant `northfork` (admin, agent) and a second tenant, `other-aco`, to check isolation. |
-| `SMS_EXPORT_ENABLED`, `EXPORT_KEY` | Export switch, off by default, and an optional vendor key that opens the export and nothing else. |
+| `SMS_EXPORT_ENABLED`, `EXPORT_TOKEN_SECRET`, `EXPORT_KEY` | Export switch, off by default; the secret behind the tokens; and an optional vendor key that opens the export and nothing else. |
 | `PUBLIC_STATUS_TENANT` | Optional, off by default. Opens `/admin/status` (counts only) for one tenant without a key. The synthetic demo sets it; real data should not. |
 | `SEED_TENANT` | Optional. Loads `data/` for that tenant at startup. |
 
@@ -38,7 +38,7 @@ Tests: `TEST_DATABASE_URL='postgres://app:...@localhost:5432/golden?sslmode=disa
 | `POST /v1/ingest/members`, `/v1/ingest/claims` | admin | One export page, exactly as the source returns it. `X-Source` defaults to `veridian` |
 | `POST /v1/members/search` | agent | Queue, filtered by `care_manager`, `gap`, `queue_status` |
 | `POST /v1/members/lookup` | agent | One member, by `id` or `source_id` |
-| `POST /v1/exports/sms` | export | Vendor SMS file (CSV: `phone,language`). Needs `SMS_EXPORT_ENABLED=true` |
+| `POST /v1/exports/sms` | export | Vendor SMS file (CSV). Needs `SMS_EXPORT_ENABLED=true` |
 | `GET /admin/exports` | admin | Audit of export runs: counts and file hash, no member data |
 | `GET /admin/status` | admin | Counts and last ingest run, as a page or JSON. Opens in a browser: any username, key as password |
 | `GET /admin/duplicates`, `/dead-letters`, `/audit` | admin | Steward candidates, quarantined records, change history |
@@ -59,7 +59,8 @@ Lookups are POST so identifiers stay out of URLs. Logs hold route patterns, coun
 curl -X POST -H 'Authorization: Bearer local-export-key-0123456789' localhost:8080/v1/exports/sms
 ```
 
-- **Contents:** phone and language only. Names, IDs and gaps are left out, because a gap reveals health information.
+- **Contents:** the five fields compliance approved: `token`, `first_name`, `phone`, `preferred_language`, `template_code`. No member ID or gap, because a gap reveals health information. First name is blank on a shared phone.
+- **Token:** keyed to the whole file, so the same data gives the same token, but tokens cannot be linked across different exports.
 - **Repeatable:** one row per phone, sorted, with no timestamps. The same data gives the same bytes; `X-Content-SHA256` lets the vendor check.
 - **A text reaches a phone, not a person,** so a number shared with any opted-out or deceased member is suppressed for everyone on it.
 - **Rollback:** set `SMS_EXPORT_ENABLED` to anything but `true`. Other endpoints are unaffected.

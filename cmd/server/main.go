@@ -59,7 +59,13 @@ func run(log *slog.Logger) error {
 	}
 
 	srv := api.New(st, keys, log)
-	srv.EnableSMSExport(os.Getenv("SMS_EXPORT_ENABLED") == "true")
+	if os.Getenv("SMS_EXPORT_ENABLED") == "true" {
+		secret := os.Getenv("EXPORT_TOKEN_SECRET")
+		if len(secret) < 24 {
+			return errors.New("SMS_EXPORT_ENABLED needs EXPORT_TOKEN_SECRET of 24+ characters")
+		}
+		srv.EnableSMSExport(secret)
+	}
 	srv.PublishStatus(os.Getenv("PUBLIC_STATUS_TENANT"))
 	if tenant := os.Getenv("SEED_TENANT"); tenant != "" {
 		if err := seed(ctx, srv, tenant, os.Getenv("SEED_DIR")); err != nil {

@@ -346,7 +346,7 @@ func TestSMSExport(t *testing.T) {
 	e := setup(t)
 	e.loadExports(exports...)
 	e.export(vendor, 404) // off unless switched on
-	e.app.EnableSMSExport(true)
+	e.app.EnableSMSExport("test-token-secret-0000000001")
 	e.export(agent, 403)
 	e.export("wrong", 401)
 	e.do(vendor, "POST", "/v1/members/search", "{}", 403) // the vendor key opens nothing else
@@ -377,21 +377,21 @@ func TestSMSExport(t *testing.T) {
 		}
 	}
 	lines := strings.Split(strings.TrimSpace(first), "\n")
-	if lines[0] != "phone,language" || len(lines) < 20 {
+	if lines[0] != "token,first_name,phone,preferred_language,template_code" || len(lines) < 20 {
 		t.Fatalf("header %q, %d lines", lines[0], len(lines))
 	}
 	for _, l := range lines[1:] {
 		f := strings.Split(l, ",")
-		if len(f) != 2 || len(f[0]) != 12 || len(f[1]) != 2 {
-			t.Fatal("row holds more than a phone and a language")
+		if len(f) != 5 || len(f[0]) != 32 || len(f[2]) != 12 || len(f[3]) != 2 || f[4] != "OUTREACH_GENERIC_01" {
+			t.Fatal("row does not match the five approved fields")
 		}
-		if blocked[f[0]] {
+		if blocked[f[2]] {
 			t.Fatal("file contains a phone belonging to an opted-out or deceased member")
 		}
-		if sent[f[0]] {
+		if sent[f[2]] {
 			t.Fatal("phone appears twice")
 		}
-		sent[f[0]] = true
+		sent[f[2]] = true
 	}
 
 	// One audit entry per run; every member is accounted for; no phone is recorded.
@@ -410,9 +410,18 @@ func TestSMSExport(t *testing.T) {
 	t.Logf("rows=%v skipped=%v", run["rows"], run["members_skipped"])
 
 	// An opt-out that arrives later removes the phone from the next file.
-	phone := strings.Split(lines[1], ",")[0]
+	for _, leak := range []string{"SYN-M", "GSD", "BCS", "Farouk", "Kowalczyk"} {
+		if strings.Contains(first, leak) {
+			t.Fatalf("file contains %q", leak)
+		}
+	}
+	phone := strings.Split(lines[1], ",")[2]
 	e.do(admin, "POST", "/v1/ingest/members", fmt.Sprintf(`{"snapshot_date":"2026-12-01","data":[{"mbr_id":"SYN-M-NEW","phone":%q,"outreach_opt_out":"Y"}]}`, phone), 200)
-	if after, _ := e.export(vendor, 200); strings.Contains(after, phone) {
+	after, _ := e.export(vendor, 200)
+	if strings.Contains(after, phone) {
 		t.Fatal("a late opt-out did not suppress the number")
+	}
+	if token := strings.Split(lines[2], ",")[0]; strings.Contains(after, token) {
+		t.Fatal("a token was reused in a different export")
 	}
 }

@@ -8,7 +8,7 @@ import (
 
 func TestSMSRows(t *testing.T) {
 	ok := func(phone, lang string) Golden {
-		return Golden{Phone: phone, Language: lang, OptOut: OptOutNo, Status: StatusReady, OpenGaps: []string{"GSD"}}
+		return Golden{FirstName: "Ana", Phone: phone, Language: lang, OptOut: OptOutNo, Status: StatusReady, OpenGaps: []string{"GSD"}}
 	}
 	with := func(g Golden, f func(*Golden)) Golden { f(&g); return g }
 	all := []Golden{
@@ -21,7 +21,7 @@ func TestSMSRows(t *testing.T) {
 		with(ok("+18165550108", "en"), func(g *Golden) { g.Status = StatusVerifyClaim }),
 		with(ok("+18165550109", "en"), func(g *Golden) { g.OpenGaps = nil }),
 	}
-	want := []SMSRow{{"+18165550101", "en"}, {"+18165550102", "es"}, {"+18165550103", "es"}}
+	want := []SMSRow{{"+18165550101", "en", "Ana"}, {"+18165550102", "es", "Ana"}, {"+18165550103", "es", ""}}
 	for range 50 {
 		rand.Shuffle(len(all), func(i, j int) { all[i], all[j] = all[j], all[i] })
 		rows, skipped := SMSRows(all)

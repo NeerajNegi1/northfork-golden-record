@@ -11,4 +11,5 @@ services:
       DATABASE_URL: postgres://app:local-only@db:5432/golden?sslmode=disable
       API_KEYS: northfork:admin:local-admin-key-0123456789,northfork:agent:local-agent-key-0123456789,northfork:export:local-export-key-0123456789,other-aco:admin:other-admin-key-0123456789
       SMS_EXPORT_ENABLED: "true"
+      EXPORT_TOKEN_SECRET: local-token-secret-0123456789
       SEED_TENANT: northfork
