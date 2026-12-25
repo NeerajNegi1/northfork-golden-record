@@ -59,6 +59,7 @@ func run(log *slog.Logger) error {
 	}
 
 	srv := api.New(st, keys, log)
+	srv.PublishStatus(os.Getenv("PUBLIC_STATUS_TENANT"))
 	if tenant := os.Getenv("SEED_TENANT"); tenant != "" {
 		if err := seed(ctx, srv, tenant, os.Getenv("SEED_DIR")); err != nil {
 			return err

@@ -9,6 +9,8 @@ services:
     envVars:
       - key: SEED_TENANT
         value: northfork
+      - key: PUBLIC_STATUS_TENANT # counts only; synthetic data
+        value: northfork
       - key: ADMIN_KEY
         generateValue: true
       - key: AGENT_KEY

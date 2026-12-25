@@ -56,12 +56,17 @@ type Server struct {
 	keys    map[[32]byte]Principal
 	log     *slog.Logger
 	ingests chan struct{}
-	metrics struct{ requests, errors, stored, replayed, dead, rejected atomic.Int64 }
+	// publicStatus names the one tenant whose counts may be read without a key. Empty means none.
+	publicStatus string
+	metrics      struct{ requests, errors, stored, replayed, dead, rejected atomic.Int64 }
 }
 
 func New(s *store.Store, keys map[[32]byte]Principal, log *slog.Logger) *Server {
 	return &Server{store: s, keys: keys, log: log, ingests: make(chan struct{}, maxIngests)}
 }
+
+// PublishStatus opens GET /admin/status, and nothing else, for one tenant. For synthetic demos.
+func (s *Server) PublishStatus(tenant string) { s.publicStatus = tenant }
 
 type ctxKey struct{}
 
@@ -80,7 +85,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/ingest/claims", s.auth("admin", s.ingest("claims")))
 	mux.HandleFunc("POST /v1/members/search", s.auth("agent", s.search))
 	mux.HandleFunc("POST /v1/members/lookup", s.auth("agent", s.lookup))
-	mux.HandleFunc("GET /admin/status", s.auth("admin", s.status))
+	mux.HandleFunc("GET /admin/status", s.statusRoute())
 	mux.HandleFunc("GET /admin/duplicates", s.auth("admin", s.duplicates))
 	mux.HandleFunc("GET /admin/dead-letters", s.auth("admin", s.deadLetters))
 	mux.HandleFunc("GET /admin/audit", s.auth("admin", s.audit))
@@ -151,7 +156,11 @@ func (s *Server) auth(role string, h handler) http.HandlerFunc {
 	}
 }
 
-func (s *Server) index(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) index(w http.ResponseWriter, r *http.Request) {
+	if wantsHTML(r) {
+		page(w, indexPage, nil)
+		return
+	}
 	reply(w, 200, map[string]any{
 		"service": "northfork-golden-record", "data": "synthetic only",
 		"open":  []string{"GET /healthz", "GET /readyz", "GET /metrics"},
@@ -347,8 +356,24 @@ func (s *Server) lookup(w http.ResponseWriter, r *http.Request, who Principal) {
 	reply(w, 200, view(m, who))
 }
 
+func (s *Server) statusRoute() http.HandlerFunc {
+	private := s.auth("admin", s.status)
+	return func(w http.ResponseWriter, r *http.Request) {
+		if s.publicStatus != "" && r.Header.Get("Authorization") == "" {
+			s.status(w, r, Principal{Tenant: s.publicStatus, Role: "public"})
+			return
+		}
+		private(w, r)
+	}
+}
+
+// status holds counts only, never a member's details.
 func (s *Server) status(w http.ResponseWriter, r *http.Request, who Principal) {
 	st, err := s.store.Status(r.Context(), who.Tenant)
+	if err == nil && wantsHTML(r) {
+		page(w, statusPage, map[string]any{"Tenant": who.Tenant, "S": st})
+		return
+	}
 	s.result(w, r, map[string]any{"tenant": who.Tenant, "counts": st}, err)
 }
 

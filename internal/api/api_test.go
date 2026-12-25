@@ -29,6 +29,7 @@ type env struct {
 	url  string
 	logs *bytes.Buffer
 	db   string
+	app  *Server
 }
 
 // setup gives each test its own schema in TEST_DATABASE_URL. The role must not be
@@ -65,14 +66,15 @@ func setup(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	logs := &bytes.Buffer{}
-	srv := httptest.NewServer(New(st, keys, slog.New(slog.NewJSONHandler(logs, nil))).Handler())
+	app := New(st, keys, slog.New(slog.NewJSONHandler(logs, nil)))
+	srv := httptest.NewServer(app.Handler())
 	t.Cleanup(func() {
 		srv.Close()
 		st.Close()
 		_, _ = conn.Exec(ctx, "DROP SCHEMA "+schema+" CASCADE")
 		conn.Close(ctx)
 	})
-	return &env{t, srv.URL, logs, db}
+	return &env{t, srv.URL, logs, db, app}
 }
 
 func (e *env) do(key, method, path, body string, want int) map[string]any {
@@ -287,5 +289,37 @@ func TestLogsHoldNoPHI(t *testing.T) {
 	}
 	if !strings.Contains(logs, `"route":"POST /v1/members/lookup"`) {
 		t.Error("request log missing")
+	}
+}
+
+func TestPublicStatusShowsCountsOnly(t *testing.T) {
+	e := setup(t)
+	e.loadExports(exports...)
+	e.do("", "GET", "/admin/status", "", 401) // closed unless configured
+	e.app.PublishStatus("northfork")
+	req, _ := http.NewRequest("GET", e.url+"/admin/status", nil)
+	req.Header.Set("Accept", "text/html")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	var body bytes.Buffer
+	_, _ = body.ReadFrom(res.Body)
+	if res.StatusCode != 200 || !strings.Contains(body.String(), "<td>112</td>") {
+		t.Fatalf("status page: %d %s", res.StatusCode, body.String())
+	}
+	for _, phi := range []string{"SYN-M", "Kowalczyk", "+1816"} {
+		if strings.Contains(body.String(), phi) {
+			t.Errorf("status page contains %q", phi)
+		}
+	}
+	// Nothing else opens, and a wrong key is still refused.
+	e.do("wrong", "GET", "/admin/status", "", 401)
+	e.do("", "GET", "/admin/audit", "", 401)
+	e.do("", "GET", "/admin/duplicates", "", 401)
+	e.do("", "POST", "/v1/members/search", "{}", 401)
+	if c := e.do(other, "GET", "/admin/status", "", 200)["counts"].(map[string]any); c["golden_members"] != 0.0 {
+		t.Fatal("a valid key must show its own tenant")
 	}
 }

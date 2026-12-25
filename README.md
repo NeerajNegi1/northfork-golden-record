@@ -2,6 +2,8 @@
 
 Ingests member exports and claims, keeps every version as evidence, and serves one golden record per member. Go and Postgres. **All data is synthetic.**
 
+Live demo: <https://northfork-golden-record.onrender.com> ([health](https://northfork-golden-record.onrender.com/healthz), [readiness](https://northfork-golden-record.onrender.com/readyz), [status](https://northfork-golden-record.onrender.com/admin/status)). It sleeps when idle, so the first load can take a minute.
+
 ## Run it
 
 ```sh
@@ -24,6 +26,7 @@ Tests: `TEST_DATABASE_URL='postgres://app:...@localhost:5432/golden?sslmode=disa
 | `DATABASE_URL` | Postgres. The role must not be a superuser, because superusers bypass row-level security. |
 | `API_KEYS` | `tenant:admin\|agent:key`, comma-separated. The key decides the tenant; nothing in a request can. |
 | `ADMIN_KEY`, `AGENT_KEY`, `OTHER_TENANT_KEY` | Used only when `API_KEYS` is unset: keys for tenant `northfork` (admin, agent) and a second tenant, `other-aco`, to check isolation. |
+| `PUBLIC_STATUS_TENANT` | Optional, off by default. Opens `/admin/status` (counts only) for one tenant without a key. The synthetic demo sets it; real data should not. |
 | `SEED_TENANT` | Optional. Loads `data/` for that tenant at startup. |
 
 ## API
@@ -34,7 +37,7 @@ Tests: `TEST_DATABASE_URL='postgres://app:...@localhost:5432/golden?sslmode=disa
 | `POST /v1/ingest/members`, `/v1/ingest/claims` | admin | One export page, exactly as the source returns it. `X-Source` defaults to `veridian` |
 | `POST /v1/members/search` | agent | Queue, filtered by `care_manager`, `gap`, `queue_status` |
 | `POST /v1/members/lookup` | agent | One member, by `id` or `source_id` |
-| `GET /admin/status` | admin | Counts and last ingest run. Opens in a browser: any username, key as password |
+| `GET /admin/status` | admin | Counts and last ingest run, as a page or JSON. Opens in a browser: any username, key as password |
 | `GET /admin/duplicates`, `/dead-letters`, `/audit` | admin | Steward candidates, quarantined records, change history |
 
 Lookups are POST so identifiers stay out of URLs. Logs hold route patterns, counts and run IDs only.
