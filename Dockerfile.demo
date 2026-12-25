@@ -1,0 +1,16 @@
+# Demo image with Postgres inside. Use Dockerfile plus a managed database for anything real.
+FROM golang:1.27-alpine AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY cmd cmd
+COPY internal internal
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /server ./cmd/server
+
+FROM postgres:16-alpine
+WORKDIR /app
+COPY --from=build /server /app/server
+COPY data /app/data
+COPY deploy/demo-entrypoint.sh /app/start
+ENTRYPOINT ["/app/start"]
+CMD []

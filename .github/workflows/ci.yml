@@ -19,3 +19,15 @@ jobs:
       - run: test -z "$(gofmt -l .)" && go vet ./... && go test -race -count=1 ./...
         env: { TEST_DATABASE_URL: "postgres://app:local-only@localhost:5432/golden?sslmode=disable" }
       - run: docker build .
+      - name: Demo image starts, seeds and restarts
+        run: |
+          docker build -f Dockerfile.demo -t demo .
+          docker run -d --name demo --memory 512m -p 8080:8080 -e SEED_TENANT=northfork \
+            -e ADMIN_KEY=ci-admin-key-000000000000001 -e AGENT_KEY=ci-agent-key-000000000000001 -e OTHER_TENANT_KEY=ci-other-key-000000000000001 demo
+          check() {
+            curl -fsS --retry 30 --retry-delay 1 --retry-all-errors localhost:8080/readyz
+            curl -fsS -u x:ci-admin-key-000000000000001 localhost:8080/admin/status | grep '"golden_members": 112'
+          }
+          check || { docker logs demo; exit 1; }
+          docker restart demo
+          check || { docker logs demo; exit 1; }

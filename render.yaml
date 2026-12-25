@@ -1,16 +1,12 @@
-databases:
-  - name: golden-db
-    plan: free
-    postgresMajorVersion: "16"
+# Free demo: Postgres runs inside the container (see Dockerfile.demo).
 services:
   - type: web
     name: northfork-golden-record
     runtime: docker
+    dockerfilePath: ./Dockerfile.demo
     plan: free
     healthCheckPath: /readyz
     envVars:
-      - key: DATABASE_URL
-        fromDatabase: { name: golden-db, property: connectionString }
       - key: SEED_TENANT
         value: northfork
       - key: ADMIN_KEY

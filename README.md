@@ -15,7 +15,7 @@ curl -H "$G" localhost:8080/v1/members/search -d '{"care_manager":"Farouk S.","g
 curl -H "$G" localhost:8080/v1/members/lookup -d '{"source_id":"SYN-M-946965"}'
 ```
 
-Deploy: `render.yaml` creates the service, a Postgres database and generated keys on Render.
+Deploy: `render.yaml` runs a free demo on Render with generated keys. **The demo keeps Postgres inside the container (`Dockerfile.demo`), so its storage is temporary:** a restart loses anything ingested and reloads the synthetic exports. For anything real, use `Dockerfile` with a managed Postgres.
 
 Tests: `TEST_DATABASE_URL='postgres://app:...@localhost:5432/golden?sslmode=disable' go test -race ./...` Use a non-superuser role; without the variable, database tests are skipped.
 
